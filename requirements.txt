@@ -1,0 +1,9 @@
+# repo path: requirements.txt
+# Install the CUDA build of torch first (see setup/environment.md), then these.
+torch
+transformers
+accelerate
+bitsandbytes
+fastapi
+uvicorn
+pyyaml
