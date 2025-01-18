@@ -1,7 +1,11 @@
 # local-ai-stack/setup/check_gpu.py
-"""GPU presence check: CUDA available, device count, names."""
+"""GPU check: availability, count, name, compute capability, VRAM."""
 
 import torch
+
+
+def _gib(n):
+    return n / (1024 ** 3)
 
 
 def report():
@@ -13,7 +17,11 @@ def report():
     n = torch.cuda.device_count()
     print(f"device count: {n}")
     for i in range(n):
-        print(f"  [{i}] {torch.cuda.get_device_name(i)}")
+        name = torch.cuda.get_device_name(i)
+        cap = torch.cuda.get_device_capability(i)  # (major, minor)
+        free, total = torch.cuda.mem_get_info(i)
+        print(f"  [{i}] {name}  sm_{cap[0]}{cap[1]}")
+        print(f"       vram total {_gib(total):.1f} GiB, free {_gib(free):.1f} GiB")
     return ok
 
 
