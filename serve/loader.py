@@ -1,10 +1,17 @@
 # local-ai-stack/serve/loader.py
-"""Load a Hugging Face causal LM + tokenizer."""
+"""Load a HF causal LM + tokenizer, optional 8-bit quantization."""
 
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import (
+    AutoModelForCausalLM,
+    AutoTokenizer,
+    BitsAndBytesConfig,
+)
 
 
-def load_model(model_id):
+def load_model(model_id, quant=None):
     tok = AutoTokenizer.from_pretrained(model_id)
-    model = AutoModelForCausalLM.from_pretrained(model_id, device_map="auto")
+    kwargs = {"device_map": "auto"}
+    if quant == "8bit":
+        kwargs["quantization_config"] = BitsAndBytesConfig(load_in_8bit=True)
+    model = AutoModelForCausalLM.from_pretrained(model_id, **kwargs)
     return model, tok
