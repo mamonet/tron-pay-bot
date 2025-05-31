@@ -1,13 +1,48 @@
 # repo path: serve/api.py
-# FastAPI app scaffold. Health check only at this stage.
+# FastAPI app. Health + text generation over the model registry.
 from __future__ import annotations
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+from serve import registry
+from serve.genparams import GenerationParams
 
 app = FastAPI(title="local-ai-stack", version="0.1.0")
 
 
+class GenerateRequest(BaseModel):
+    prompt: str
+    max_tokens: int = Field(default=256, ge=1)
+    temperature: float = 0.7
+    top_p: float = 0.95
+    top_k: int = 50
+    repetition_penalty: float = 1.0
+
+    def params(self) -> GenerationParams:
+        return GenerationParams(
+            max_tokens=self.max_tokens,
+            temperature=self.temperature,
+            top_p=self.top_p,
+            top_k=self.top_k,
+            repetition_penalty=self.repetition_penalty,
+        )
+
+
+class GenerateResponse(BaseModel):
+    text: str
+    model: str
+
+
 @app.get("/health")
 def health() -> dict:
-    # Liveness only. Does not assert a model is loaded (see /generate for that).
     return {"status": "ok"}
+
+
+@app.post("/generate", response_model=GenerateResponse)
+def generate(req: GenerateRequest) -> GenerateResponse:
+    backend = registry.active_backend()
+    if backend is None:
+        raise HTTPException(status_code=500, detail="no model loaded")
+    text = backend.generate(req.prompt, req.params())
+    return GenerateResponse(text=text, model=backend.name)
