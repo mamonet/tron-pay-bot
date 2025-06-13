@@ -1,5 +1,5 @@
 # repo path: serve/api.py
-# FastAPI app. Health + text generation over the model registry.
+# FastAPI app. Health + generation + embeddings over the model registry.
 from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException
@@ -34,6 +34,16 @@ class GenerateResponse(BaseModel):
     model: str
 
 
+class EmbeddingsRequest(BaseModel):
+    # Accept a single string or a list; normalize to a list internally.
+    input: str | list[str]
+
+
+class EmbeddingsResponse(BaseModel):
+    embeddings: list[list[float]]
+    model: str
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
@@ -46,3 +56,13 @@ def generate(req: GenerateRequest) -> GenerateResponse:
         raise HTTPException(status_code=500, detail="no model loaded")
     text = backend.generate(req.prompt, req.params())
     return GenerateResponse(text=text, model=backend.name)
+
+
+@app.post("/embeddings", response_model=EmbeddingsResponse)
+def embeddings(req: EmbeddingsRequest) -> EmbeddingsResponse:
+    backend = registry.active_backend()
+    if backend is None:
+        raise HTTPException(status_code=500, detail="no model loaded")
+    texts = [req.input] if isinstance(req.input, str) else req.input
+    vectors = backend.embed(texts)
+    return EmbeddingsResponse(embeddings=vectors, model=backend.name)
