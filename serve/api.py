@@ -1,6 +1,13 @@
 # repo path: serve/api.py
 # FastAPI app. Health + generation + embeddings over the model registry.
+# Concurrency: sync endpoints run in Starlette's threadpool, so two requests can
+# hit the same model object at once. A single HF model + its KV cache is not
+# reentrant, so concurrent generate() calls corrupt decode state. Serialize model
+# access behind one lock (simple batch-of-one queue). Good enough for a local box;
+# swap for a real batching scheduler if throughput matters.
 from __future__ import annotations
+
+import threading
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -9,6 +16,9 @@ from serve import registry
 from serve.genparams import GenerationParams
 
 app = FastAPI(title="local-ai-stack", version="0.1.0")
+
+# One inference at a time against the loaded model.
+_model_lock = threading.Lock()
 
 
 class GenerateRequest(BaseModel):
@@ -35,7 +45,6 @@ class GenerateResponse(BaseModel):
 
 
 class EmbeddingsRequest(BaseModel):
-    # Accept a single string or a list; normalize to a list internally.
     input: str | list[str]
 
 
@@ -54,7 +63,8 @@ def generate(req: GenerateRequest) -> GenerateResponse:
     backend = registry.active_backend()
     if backend is None:
         raise HTTPException(status_code=500, detail="no model loaded")
-    text = backend.generate(req.prompt, req.params())
+    with _model_lock:
+        text = backend.generate(req.prompt, req.params())
     return GenerateResponse(text=text, model=backend.name)
 
 
@@ -64,5 +74,6 @@ def embeddings(req: EmbeddingsRequest) -> EmbeddingsResponse:
     if backend is None:
         raise HTTPException(status_code=500, detail="no model loaded")
     texts = [req.input] if isinstance(req.input, str) else req.input
-    vectors = backend.embed(texts)
+    with _model_lock:
+        vectors = backend.embed(texts)
     return EmbeddingsResponse(embeddings=vectors, model=backend.name)
