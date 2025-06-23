@@ -1,15 +1,15 @@
 # repo path: serve/api.py
-# FastAPI app. Health + generation + embeddings over the model registry.
+# FastAPI app. Health + generation (batch + streaming) + embeddings over the registry.
 # Concurrency: sync endpoints run in Starlette's threadpool, so two requests can
 # hit the same model object at once. A single HF model + its KV cache is not
 # reentrant, so concurrent generate() calls corrupt decode state. Serialize model
-# access behind one lock (simple batch-of-one queue). Good enough for a local box;
-# swap for a real batching scheduler if throughput matters.
+# access behind one lock (simple batch-of-one queue).
 from __future__ import annotations
 
 import threading
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from serve import registry
@@ -17,7 +17,6 @@ from serve.genparams import GenerationParams
 
 app = FastAPI(title="local-ai-stack", version="0.1.0")
 
-# One inference at a time against the loaded model.
 _model_lock = threading.Lock()
 
 
@@ -28,6 +27,7 @@ class GenerateRequest(BaseModel):
     top_p: float = 0.95
     top_k: int = 50
     repetition_penalty: float = 1.0
+    stream: bool = False
 
     def params(self) -> GenerationParams:
         return GenerationParams(
@@ -58,11 +58,26 @@ def health() -> dict:
     return {"status": "ok"}
 
 
-@app.post("/generate", response_model=GenerateResponse)
-def generate(req: GenerateRequest) -> GenerateResponse:
+def _stream_tokens(backend, req: GenerateRequest):
+    # Hold the model lock for the whole stream so the KV cache stays coherent.
+    # Released in finally when the generator is exhausted or the client drops.
+    _model_lock.acquire()
+    try:
+        for token in backend.generate_stream(req.prompt, req.params()):
+            yield token
+    finally:
+        _model_lock.release()
+
+
+@app.post("/generate")
+def generate(req: GenerateRequest):
     backend = registry.active_backend()
     if backend is None:
         raise HTTPException(status_code=500, detail="no model loaded")
+    if req.stream:
+        return StreamingResponse(
+            _stream_tokens(backend, req), media_type="text/plain"
+        )
     with _model_lock:
         text = backend.generate(req.prompt, req.params())
     return GenerateResponse(text=text, model=backend.name)
