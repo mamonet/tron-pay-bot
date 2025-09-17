@@ -1,5 +1,5 @@
 # local-ai-stack/bench/benchmark.py
-"""Tokens/sec and latency for a model+quant."""
+"""Tokens/sec, latency, and peak VRAM for a model+quant."""
 
 import time
 
@@ -15,9 +15,17 @@ def _sync():
         torch.cuda.synchronize()
 
 
+def _mib(n):
+    return n / (1024 ** 2)
+
+
 def bench(model_id, quant=None, max_new_tokens=128, warmup=1, iters=3):
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
+
     model, tok = load_model(model_id, quant=quant)
     model.eval()
+    weights_vram = torch.cuda.memory_allocated() if torch.cuda.is_available() else 0
     inputs = tok(PROMPT, return_tensors="pt").to(model.device)
 
     for _ in range(warmup):
@@ -36,11 +44,14 @@ def bench(model_id, quant=None, max_new_tokens=128, warmup=1, iters=3):
         toks += out.shape[-1] - inputs["input_ids"].shape[-1]
 
     total = sum(lat)
+    peak = torch.cuda.max_memory_allocated() if torch.cuda.is_available() else 0
     return {
         "model": model_id,
         "quant": quant,
         "latency_s_mean": total / iters,
         "tokens_per_s": toks / total,
+        "vram_weights_mib": _mib(weights_vram),
+        "vram_peak_mib": _mib(peak),
     }
 
 
