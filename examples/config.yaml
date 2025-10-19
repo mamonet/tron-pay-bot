@@ -1,0 +1,27 @@
+# repo path: examples/config.yaml
+# local-ai-stack serving config. Copy and edit. Env vars (LAS_*) override any field.
+
+# Hugging Face model id or a local path.
+model_id: meta-llama/Llama-3.1-8B-Instruct
+
+# Quantization to fit big models in VRAM: 4bit | 8bit | null (full precision).
+# 4bit ~ fits an 8B model in ~6 GB; 8bit ~ 9 GB; null needs bf16 weights (~16 GB).
+quant: 4bit
+
+# Requests processed together. Keep 1 on a single consumer GPU; raise if you have VRAM.
+batch_size: 1
+
+# Max context length. oom_guard uses this to reject/clip prompts before they OOM.
+context_window: 8192
+
+# API bind address.
+host: 127.0.0.1
+port: 8000
+
+# Default decoding params. Per-request fields override these.
+gen:
+  max_tokens: 256
+  temperature: 0.7
+  top_p: 0.95
+  top_k: 50
+  repetition_penalty: 1.1
