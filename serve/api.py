@@ -53,9 +53,23 @@ class EmbeddingsResponse(BaseModel):
     model: str
 
 
+def _require_backend():
+    # No model loaded is a transient, operator-fixable state (load one, then retry),
+    # not a server bug. Return 503 with a clear message so clients back off and retry
+    # instead of seeing an opaque 500.
+    backend = registry.active_backend()
+    if backend is None:
+        raise HTTPException(
+            status_code=503,
+            detail="no model loaded; load one via the registry before requesting inference",
+        )
+    return backend
+
+
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok"}
+    backend = registry.active_backend()
+    return {"status": "ok", "model_loaded": backend is not None}
 
 
 def _stream_tokens(backend, req: GenerateRequest):
@@ -71,9 +85,7 @@ def _stream_tokens(backend, req: GenerateRequest):
 
 @app.post("/generate")
 def generate(req: GenerateRequest):
-    backend = registry.active_backend()
-    if backend is None:
-        raise HTTPException(status_code=500, detail="no model loaded")
+    backend = _require_backend()
     if req.stream:
         return StreamingResponse(
             _stream_tokens(backend, req), media_type="text/plain"
@@ -85,9 +97,7 @@ def generate(req: GenerateRequest):
 
 @app.post("/embeddings", response_model=EmbeddingsResponse)
 def embeddings(req: EmbeddingsRequest) -> EmbeddingsResponse:
-    backend = registry.active_backend()
-    if backend is None:
-        raise HTTPException(status_code=500, detail="no model loaded")
+    backend = _require_backend()
     texts = [req.input] if isinstance(req.input, str) else req.input
     with _model_lock:
         vectors = backend.embed(texts)
