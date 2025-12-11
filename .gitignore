@@ -1,0 +1,8 @@
+# repo path: .gitignore
+__pycache__/
+.venv/
+*.pt
+*.safetensors
+models/
+.cache/
+*.log
