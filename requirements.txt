@@ -1,9 +1,12 @@
 # repo path: requirements.txt
 # Install the CUDA build of torch first (see setup/environment.md), then these.
-torch
-transformers
-accelerate
-bitsandbytes
-fastapi
-uvicorn
-pyyaml
+# Versions pinned as lower bounds: newer is fine, older breaks the APIs used here.
+torch>=2.2
+transformers>=4.44
+accelerate>=0.33
+bitsandbytes>=0.43        # 4bit/8bit kernels
+fastapi>=0.111
+uvicorn>=0.30
+pyyaml>=6.0
+sse-starlette>=2.1        # streaming token responses
+pynvml>=11.5              # VRAM query for bench + memory manager
